@@ -5,66 +5,125 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>Choisissez un film</title>
+<title>Ciné Grenier</title>
 <style>
-body{margin:0;font:17px system-ui,sans-serif;background:#10131a;color:#eee}
-main{max-width:480px;margin:auto;padding:20px 16px}
-input,button{font:inherit;box-sizing:border-box;width:100%;border-radius:10px;border:0;padding:14px}
-input{margin-bottom:12px}
-ul{list-style:none;padding:0;margin:0}
-li button{background:#1f2533;color:#eee;text-align:left;margin-bottom:8px}
+body{margin:0;font:16px system-ui,sans-serif;background:#10131a;color:#eee}
+main{max-width:520px;margin:auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:24px;margin:4px 0 14px;color:#f2c14e}
+#bell{position:relative;font-size:22px}
+#bell::after{content:"";position:absolute;top:0;right:-2px;width:8px;height:8px;border-radius:4px;background:#e33}
+[hidden]{display:none!important}
+input,button{font:inherit;box-sizing:border-box;border:0;border-radius:10px}
+input{width:100%;padding:14px}
+#grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:14px}
+#grid button{background:#1f2533;color:#eee;padding:0 0 10px;overflow:hidden}
+#grid img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block}
+#grid span{display:block;padding:8px 8px 0}
+small{color:#9aa}
+#card img{width:100%;border-radius:12px}
+#back{background:#1f2533;color:#eee;padding:10px 16px;margin-bottom:12px}
+footer{margin-top:28px;font-size:12px;color:#778}
+footer img{height:14px;display:block;margin-bottom:6px}
 </style>
 </head>
 <body>
 <main>
-<h1>Choisissez un film</h1>
-<p id="status">Chargement…</p>
-<input id="search" type="search" placeholder="Rechercher" hidden autocomplete="off">
-<ul id="list"></ul>
+<header><h1>Ciné Grenier</h1><div id="bell" hidden>🔔</div></header>
+<p id="status"></p>
+<section id="browse">
+<input id="search" type="search" placeholder="Titre d'un film" autocomplete="off">
+<div id="grid"></div>
+</section>
+<section id="card" hidden>
+<button id="back">‹ Retour</button>
+<img id="cposter" alt="">
+<h2 id="ctitle"></h2>
+<p><small id="cdate"></small></p>
+<p id="ccast"></p>
+<p id="ctext"></p>
+</section>
+<footer id="credit" hidden><img src="tmdb.svg" alt="TMDB" onerror="this.remove()">This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
 </main>
 <script>
-const session = new URLSearchParams(location.hash.slice(1)).get("s") || "";
+const params = new URLSearchParams(location.hash.slice(1));
+const session = /^[a-z0-9]{20}$/.test(params.get("s") || "") ? params.get("s") : "";
+const key = /^[a-f0-9]{32}$/.test(params.get("k") || "") ? params.get("k") : "";
 const base = "https://ntfy.sh/latent-" + session;
-const status = document.getElementById("status"), search = document.getElementById("search"), list = document.getElementById("list");
-let films = [], sending = false;
+const $ = id => document.getElementById(id);
 const clean = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+let connected = false, list = [], timer, query = 0, opened = 0;
+
 function send(data) {
-  return fetch(base + "-choix", {method: "POST", body: JSON.stringify(data)})
-    .then(r => { if (!r.ok) throw new Error(r.status); });
+  if (!connected) return;
+  fetch(base + "-choix", {method: "POST", body: JSON.stringify(data)})
+    .then(r => { if (!r.ok) throw 0; })
+    .catch(() => $("status").textContent = "Connexion faible, touchez de nouveau le film.");
 }
-function show() {
-  list.textContent = "";
-  films.filter(f => clean(f).includes(clean(search.value))).forEach(f => {
-    const li = document.createElement("li"), b = document.createElement("button");
-    b.textContent = f; b.onclick = () => choose(f);
-    li.appendChild(b); list.appendChild(li);
+async function tmdb(path, extra) {
+  const q = new URLSearchParams({api_key: key, language: "fr-FR", ...extra});
+  const r = await fetch("https://api.themoviedb.org/3/" + path + "?" + q);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+const image = (path, width) => path ? "https://image.tmdb.org/t/p/" + width + path : "";
+function show(films) {
+  $("grid").textContent = "";
+  films.forEach(f => {
+    const b = document.createElement("button"), t = document.createElement("span"), y = document.createElement("small");
+    if (f.poster_path) { const i = document.createElement("img"); i.src = image(f.poster_path, "w342"); i.alt = ""; b.append(i); }
+    t.textContent = f.title; y.textContent = (f.release_date || "").slice(0, 4);
+    b.append(t, y); b.onclick = () => choose(f); $("grid").append(b);
   });
 }
-function choose(film) {
-  if (sending) return;
-  sending = true; status.textContent = "Envoi…";
-  send({type: "choice", film}).then(() => {
-    status.textContent = "Votre choix : " + film + ". Vous pouvez ranger votre téléphone.";
-  }).catch(() => status.textContent = "Envoi impossible. Vérifiez la connexion et réessayez.")
-    .finally(() => sending = false);
-}
-async function load(tries) {
+async function update() {
+  const text = $("search").value.trim(), n = ++query;
+  if (!key) return show(list.filter(t => clean(t).includes(clean(text))).map(t => ({title: t})));
   try {
-    const r = await fetch(base + "-films/json?poll=1&since=latest", {cache: "no-store"});
-    if (!r.ok) throw new Error(r.status);
-    const lines = (await r.text()).trim().split("\n").filter(Boolean).map(JSON.parse).filter(m => m.event === "message");
-    if (!lines.length) throw new Error("vide");
-    films = JSON.parse(lines[lines.length - 1].message);
-    status.textContent = ""; search.hidden = false; show();
-    send({type: "open"}).catch(() => {});
+    const data = await tmdb(text ? "search/movie" : "movie/popular", text ? {query: text} : {});
+    if (n === query) { show(data.results); $("status").textContent = ""; }
   } catch (e) {
-    if (tries > 1) setTimeout(() => load(tries - 1), 6000);
-    else status.textContent = "Liste indisponible. Scannez de nouveau le code.";
+    if (n === query) $("status").textContent = "Recherche indisponible.";
   }
 }
-search.oninput = show;
-if (/^[a-z0-9]{20}$/.test(session)) load(3); else status.textContent = "Scannez le code pour commencer.";
+async function choose(f) {
+  const n = ++opened;
+  $("browse").hidden = true; $("card").hidden = false; scrollTo(0, 0);
+  $("ctitle").textContent = f.title;
+  $("cposter").hidden = !f.poster_path; $("cposter").src = image(f.poster_path, "w500");
+  $("cdate").textContent = f.release_date ? "Sortie : " + f.release_date.split("-").reverse().join("/") : "";
+  $("ctext").textContent = f.overview || ""; $("ccast").textContent = "";
+  let cast = "";
+  if (key && f.id) {
+    try {
+      const d = await tmdb("movie/" + f.id, {append_to_response: "credits"});
+      cast = d.credits.cast.slice(0, 3).map(a => a.name).join(", ");
+    } catch (e) {}
+  }
+  if (n !== opened) return;
+  $("ccast").textContent = cast ? "Avec " + cast : "";
+  send({type: "choice", film: f.title.slice(0, 100), year: (f.release_date || "").slice(0, 4), cast, poster: f.poster_path || ""});
+}
+async function connect(tries) {
+  try {
+    const r = await fetch(base + "-films/json?poll=1&since=latest", {cache: "no-store"});
+    if (!r.ok) throw 0;
+    const m = (await r.text()).trim().split("\n").filter(Boolean).map(JSON.parse).filter(m => m.event === "message");
+    list = JSON.parse(m[m.length - 1].message);
+    connected = true; $("bell").hidden = false; $("status").textContent = "";
+    send({type: "open"});
+    if (!key) update();
+  } catch (e) {
+    if (tries > 1) setTimeout(() => connect(tries - 1), 6000);
+    else if (!key) $("status").textContent = "Liste indisponible. Scannez de nouveau le code.";
+  }
+}
+$("search").oninput = () => { clearTimeout(timer); timer = setTimeout(update, 350); };
+$("back").onclick = () => { opened++; $("card").hidden = true; $("browse").hidden = false; };
 window.addEventListener("hashchange", () => location.reload());
+if (key) { $("credit").hidden = false; update(); }
+if (session) connect(3);
+else if (!key) $("status").textContent = "Scannez le code pour commencer.";
 </script>
 </body>
 </html>
