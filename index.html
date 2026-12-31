@@ -44,6 +44,7 @@ footer img{height:14px;display:block;margin-bottom:6px}
 <p id="ctext"></p>
 </section>
 <footer id="credit" hidden><img src="tmdb.svg" alt="TMDB" onerror="this.remove()">This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+<p><small id="version"></small></p>
 </main>
 <script>
 const params = new URLSearchParams(location.hash.slice(1));
@@ -117,17 +118,17 @@ async function choose(f) {
 }
 async function connect(tries) {
   try {
-    const r = await fetch(relay + "?s=" + session + "&c=films", {cache: "no-store"});
-    if (!r.ok) throw 0;
+    const r = await fetch(relay + "?s=" + session + "&canal=films", {cache: "no-store"});
+    if (!r.ok) throw new Error("réponse " + r.status + " du relais");
     const data = await r.json();
-    if (!data.films) throw 0;
+    if (!data.films) throw new Error("aucune liste envoyée par le téléphone pour ce code");
     list = JSON.parse(data.films);
     connected = true; $("bell").hidden = false; $("status").textContent = "";
     send({type: "open"});
     if (!key) update();
   } catch (e) {
-    if (tries > 1) setTimeout(() => connect(tries - 1), 6000);
-    else if (!key) $("status").textContent = "Liste indisponible. Scannez de nouveau le code.";
+    if (tries > 1) setTimeout(() => connect(tries - 1), 3000);
+    else $("status").textContent = "Liaison impossible : " + e.message;
   }
 }
 $("search").oninput = () => {
@@ -142,6 +143,7 @@ $("search").oninput = () => {
 $("back").onclick = () => { opened++; $("card").hidden = true; $("browse").hidden = false; };
 window.addEventListener("hashchange", () => location.reload());
 if (key) { $("credit").hidden = false; update(); }
+$("version").textContent = "v6" + (session ? "" : " · sans session") + (relay ? "" : " · sans relais");
 if (session && relay) connect(5);
 else if (!key) $("status").textContent = "Scannez le code pour commencer.";
 </script>
