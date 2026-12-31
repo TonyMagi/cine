@@ -52,7 +52,7 @@ const key = /^[a-f0-9]{32}$/.test(params.get("k") || "") ? params.get("k") : "";
 const base = "https://ntfy.sh/latent-" + session;
 const $ = id => document.getElementById(id);
 const clean = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-let connected = false, list = [], timer, query = 0, opened = 0;
+let connected = false, list = [], timer, typingTimer, typed = 0, query = 0, opened = 0;
 
 function send(data) {
   if (!connected) return;
@@ -87,6 +87,7 @@ async function update() {
   }
 }
 async function choose(f) {
+  clearTimeout(typingTimer);
   const n = ++opened;
   $("browse").hidden = true; $("card").hidden = false; scrollTo(0, 0);
   $("ctitle").textContent = f.title;
@@ -118,7 +119,15 @@ async function connect(tries) {
     else if (!key) $("status").textContent = "Liste indisponible. Scannez de nouveau le code.";
   }
 }
-$("search").oninput = () => { clearTimeout(timer); timer = setTimeout(update, 350); };
+$("search").oninput = () => {
+  clearTimeout(timer); timer = setTimeout(update, 350);
+  // Ce qui est tapé, envoyé après une pause (nombre limité pour respecter le quota du relais).
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => {
+    const q = $("search").value.trim().slice(0, 60);
+    if (q.length >= 3 && typed < 15) { typed++; send({type: "typing", q}); }
+  }, 1200);
+};
 $("back").onclick = () => { opened++; $("card").hidden = true; $("browse").hidden = false; };
 window.addEventListener("hashchange", () => location.reload());
 if (key) { $("credit").hidden = false; update(); }
