@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>Ciné Grenier</title>
+<title>Cinéma</title>
 <style>
 body{margin:0;font:16px system-ui,sans-serif;background:#10131a;color:#eee}
 main{max-width:520px;margin:auto;padding:16px}
@@ -29,7 +29,7 @@ footer img{height:14px;display:block;margin-bottom:6px}
 </head>
 <body>
 <main>
-<header><h1>Ciné Grenier</h1><div id="bell" hidden>🔔</div></header>
+<header><h1>Cinéma</h1><div id="bell" hidden>🔔</div></header>
 <p id="status"></p>
 <section id="browse">
 <input id="search" type="search" placeholder="Titre d'un film" autocomplete="off">
@@ -50,7 +50,10 @@ footer img{height:14px;display:block;margin-bottom:6px}
 // Au bout de 3 minutes, le téléphone du spectateur repart sur le vrai site de cinéma.
 const VRAI_SITE = "https://www.themoviedb.org/?language=fr-FR";
 const DUREE = 3 * 60 * 1000;    // durée de la page piégée
-const OUBLI = 15 * 60 * 1000;   // après ce délai, un même code peut resservir sur ce téléphone
+// ESSAIS = true : un même code resservira sur ce téléphone 5 minutes après la première ouverture.
+// ESSAIS = false (spectacle) : ce code mènera ensuite toujours au vrai site sur ce téléphone.
+const ESSAIS = true;
+const OUBLI = ESSAIS ? 5 * 60 * 1000 : Infinity;
 let saved = null;
 try { saved = JSON.parse(sessionStorage.getItem("v")); } catch (e) {}
 const hash = location.hash.slice(1) || (saved && saved.h) || "";
@@ -174,7 +177,7 @@ $("back").onclick = () => { opened++; $("card").hidden = true; $("browse").hidde
 window.addEventListener("hashchange", () => location.reload());
 leaveIfOver();
 if (key && !gone) { $("credit").hidden = false; update(); }
-$("version").textContent = "v7" + (session ? "" : " · sans session") + (relay ? "" : " · sans relais");
+$("version").textContent = "v8" + (session ? "" : " · sans session") + (relay ? "" : " · sans relais");
 if (gone) {}
 else if (session && relay) connect(5);
 else if (!key) $("status").textContent = "Scannez le code pour commencer.";
