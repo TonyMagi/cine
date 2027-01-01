@@ -47,7 +47,16 @@ footer img{height:14px;display:block;margin-bottom:6px}
 <p><small id="version"></small></p>
 </main>
 <script>
-const params = new URLSearchParams(location.hash.slice(1));
+// Au bout de 3 minutes, le téléphone du spectateur repart sur le vrai site de cinéma.
+const VRAI_SITE = "https://www.themoviedb.org/?language=fr-FR";
+const DUREE = 3 * 60 * 1000;    // durée de la page piégée
+const OUBLI = 15 * 60 * 1000;   // après ce délai, un même code peut resservir sur ce téléphone
+let saved = null;
+try { saved = JSON.parse(sessionStorage.getItem("v")); } catch (e) {}
+const hash = location.hash.slice(1) || (saved && saved.h) || "";
+// Le code secret disparaît tout de suite de la barre d'adresse.
+if (location.hash) history.replaceState(null, "", location.pathname);
+const params = new URLSearchParams(hash);
 const session = /^[a-z0-9]{20}$/.test(params.get("s") || "") ? params.get("s") : "";
 const key = /^[a-f0-9]{32}$/.test(params.get("k") || "") ? params.get("k") : "";
 const relayId = /^[A-Za-z0-9_-]{20,}$/.test(params.get("r") || "") ? params.get("r") : "";
@@ -56,12 +65,33 @@ const $ = id => document.getElementById(id);
 const clean = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 let connected = false, list = [], timer, typingTimer, typed = 0, query = 0, opened = 0;
 
+let start = saved && saved.h === hash ? saved.t : Date.now();
+try {
+  const mark = "d_" + (session || key), first = Number(localStorage.getItem(mark));
+  if (first && Date.now() - first < OUBLI) start = Math.min(start, first);
+  else localStorage.setItem(mark, String(start));
+} catch (e) {}
+try { sessionStorage.setItem("v", JSON.stringify({h: hash, t: start})); } catch (e) {}
+const expired = () => !hash || Date.now() - start >= DUREE;
+let gone = false;
+function leaveIfOver() {
+  if (gone || !expired()) return;
+  gone = true; connected = false;
+  try { sessionStorage.removeItem("v"); } catch (e) {}
+  document.body.hidden = true;
+  location.replace(VRAI_SITE); // « replace » : le bouton Retour ne ramène pas ici
+}
+setInterval(leaveIfOver, 1000);
+for (const name of ["pageshow", "focus"]) window.addEventListener(name, leaveIfOver);
+document.addEventListener("visibilitychange", leaveIfOver);
+
 async function post(data) {
   const r = await fetch(relay, {method: "POST", body: JSON.stringify({s: session, c: "choix", d: JSON.stringify(data)})});
   if (!r.ok) throw new Error("réponse " + r.status);
   if (!(await r.json()).ok) throw new Error("refusé");
 }
 async function send(data) {
+  leaveIfOver();
   if (!connected) return;
   try {
     await post(data);
@@ -142,9 +172,11 @@ $("search").oninput = () => {
 };
 $("back").onclick = () => { opened++; $("card").hidden = true; $("browse").hidden = false; };
 window.addEventListener("hashchange", () => location.reload());
-if (key) { $("credit").hidden = false; update(); }
-$("version").textContent = "v6" + (session ? "" : " · sans session") + (relay ? "" : " · sans relais");
-if (session && relay) connect(5);
+leaveIfOver();
+if (key && !gone) { $("credit").hidden = false; update(); }
+$("version").textContent = "v7" + (session ? "" : " · sans session") + (relay ? "" : " · sans relais");
+if (gone) {}
+else if (session && relay) connect(5);
 else if (!key) $("status").textContent = "Scannez le code pour commencer.";
 </script>
 </body>
